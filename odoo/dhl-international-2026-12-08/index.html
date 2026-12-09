@@ -80,6 +80,7 @@ for picking in records:
         picking.message_post(
             body="IQ: Weight for shipping set to %.2f kg (products %.2f kg + box %.2f kg)."
                  % (target, content, TARE))</code></pre>
+<p class="note"><strong>Update 09.12.:</strong> BrowseInfo sends <code>picking.weight</code> (the delivery's <em>Weight</em>), not <em>Weight for shipping</em>. What fixed the CN23 error is the refresh of the line weights in this rule; the +0.25 kg box weight is not sent for single-box deliveries. Multi-box deliveries: see <a href="../dhl-multi-package-2026-12-09/">one label per box</a>.</p>
 <p>Products with weight 0 are skipped – a non-EU label can still fail for them. Non-EU products also need <strong>HS code</strong> and <strong>Origin of Goods</strong> (Inventory tab).</p>
 
 <h2>5. Tests (08.12.2026)</h2>
@@ -120,6 +121,7 @@ for picking in records:
 <li>Product data for non-EU: HS code, origin, weight on all products; check products where weight differs between variant and template (MFJ 3.0: 1.46 vs 1.66 kg).</li>
 <li>International <strong>returns</strong>: need DHL Retoure International receiver IDs (portal → Returns → Settings → Receiver ID); return rule/server action still Germany only.</li>
 <li>Confirm that a filled Tracking Reference stops a new DHL label on Validate (test in staging).</li>
+<li><strong>Solved 09.12.:</strong> several boxes → one label per box (<a href="../dhl-multi-package-2026-12-09/">page</a>). Found 09.12.: Paket International goes as <em>Premium</em> automatically (no delivery option sent by BrowseInfo).</li>
 <li>Optional: rename the Shopify EU rate "GLS EU" to a neutral name (customers see GLS but get DHL).</li>
 <li>Security: rotate the DHL API password/client secret (visible in a screenshot on 08.12.).</li>
 </ul>

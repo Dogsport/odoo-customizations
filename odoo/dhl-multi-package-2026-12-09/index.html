@@ -1,0 +1,108 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DHL: one label per box (multi-package)</title><style>
+:root{--ink:#151515;--muted:#5b5b58;--line:#e2e0dc;--bg:#f6f5f3;--accent:#a6230f}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+header{background:var(--ink);color:#fff;padding:28px 20px} header a{color:#f4aaaa;text-decoration:none;font-size:13px}
+main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+h1{font:900 30px/1.2 Arial,sans-serif;margin:8px 0 0} h2{font:800 20px Arial,sans-serif;margin-top:32px;border-top:3px solid var(--accent);padding-top:8px;display:inline-block} h3{margin-top:22px}
+table{border-collapse:collapse;width:100%;background:#fff;display:block;overflow-x:auto} th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+code{background:#ecebe8;padding:1px 4px;border-radius:3px;font-size:13px;overflow-wrap:anywhere} pre{background:#151515;color:#eee;padding:14px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-all} pre code{background:none;color:inherit;font-size:12px}
+a{color:var(--accent)}
+.note{background:#fff;border-left:4px solid var(--accent);padding:8px 12px}
+.ok{color:#1d5e2a;font-weight:700} .warn{color:#8a5a00;font-weight:700}
+@media print{table{display:table;font-size:11px} header,pre{-webkit-print-color-adjust:exact;print-color-adjust:exact} header a{display:none} tr,pre{break-inside:avoid} h2{break-after:avoid}}
+</style></head><body><header><div style="max-width:960px;margin:0 auto"><a href="../../">← All documentation</a><h1>DHL: one label per box – multi-package shipments (09.12.2026)</h1></div></header>
+<main>
+<p><strong>Status 09.12.2026: LIVE in Production since 16:06</strong> – automation rule <em>IQ – DHL: one label per box</em>. Tested in Staging with the DHL sandbox (6 tests passed). No module, no new fields, BrowseInfo files unchanged. Owner: Hamza.</p>
+<p class="note">Credentials are intentionally not stored here. Related: <a href="../dhl-international-2026-12-08/">DHL International except CH/UK (08.12.)</a>.</p>
+
+<h2>1. Problem</h2>
+<ul>
+<li>A delivery packed in 2 boxes got only <strong>one</strong> DHL label (WH1/OUT/09109, Denmark – second label had to be made in the DHL portal).</li>
+<li>BrowseInfo <code>create_shipment()</code> sends <strong>one shipment per delivery</strong> with <code>weight=picking.weight</code> (= whole delivery) and only the first package's size (<code>res_packages[0]</code>). DHL's API can take several shipments in one request – the connector just sends one.</li>
+<li>Consequences: second box without label; label 1 billed at the total weight; deliveries over 31.5 kg in total impossible (BrowseInfo: "shipment weight exceeds 31.5 kg").</li>
+<li>The GLS connector already creates one label per pack – the warehouse workflow should be the same for DHL.</li>
+</ul>
+
+<h2>2. Options considered</h2>
+<table><thead><tr><th>Option</th><th>Result</th></tr></thead><tbody>
+<tr><td>BrowseInfo customization</td><td>Not chosen (cost). Questions still worth sending (section 8).</td></tr>
+<tr><td>Contact button "Generate DHL Shipping Label"</td><td>Shipping Method locked: wizard <code>default_get</code> takes the first DHL method (DHL Parcel DE) → unusable for international. Label saved on the contact, not the delivery.</td></tr>
+<tr><td>Automation <em>after</em> Validate (extra labels for packs 2..n)</td><td>Rejected: label 1 still at total weight → paying too much for international; &gt;31.5 kg total still impossible.</td></tr>
+<tr><td>Add-on module <code>iq_dhl_multi_package</code></td><td>Written, not installed (needs push/install). Kept as fallback.</td></tr>
+<tr><td><strong>Automation rule during Validate (chosen)</strong></td><td>Creates all labels before Odoo calls BrowseInfo; Odoo then skips BrowseInfo. Same result as the module, no push.</td></tr>
+</tbody></table>
+
+<h2>3. How it works</h2>
+<p>Standard Odoo (<code>stock_delivery/models/stock_picking.py</code> line 107) calls the carrier only if the Tracking Reference is empty:</p>
+<pre><code>if pick.carrier_id and pick.carrier_id.integration_level == 'rate_and_ship' and pick.picking_type_code != 'incoming' \
+   and not pick.carrier_tracking_ref and pick.picking_type_id.print_label:
+    pick.sudo().send_to_shipper()</code></pre>
+<p>The rule runs when the delivery's status becomes <em>Done</em> (before that line). With 2+ boxes it creates all labels and writes the Tracking Reference → BrowseInfo is skipped.</p>
+<table><thead><tr><th>Delivery</th><th>Result on Validate</th></tr></thead><tbody>
+<tr><td>Nothing packed / everything in one pack</td><td>1 label from BrowseInfo (unchanged; BrowseInfo's own 31.5 kg check applies)</td></tr>
+<tr><td>1 pack + unpacked products</td><td>2 labels – unpacked products = one extra box</td></tr>
+<tr><td>2 or more packs</td><td>one label per pack</td></tr>
+<tr><td>Any box &gt; 31.5 kg</td><td>Validate stops: "DHL allows max. 31.5 kg per parcel … Please split into more packs"</td></tr>
+<tr><td>Carrier GLS (CH/UK) or other</td><td>rule does nothing</td></tr>
+</tbody></table>
+<ul>
+<li><strong>Weight per box:</strong> pack <em>Shipping Weight</em> if filled, else product weights × quantity + 0.25 kg box.</li>
+<li><strong>Box size:</strong> from the pack's package type; none → BrowseInfo default size.</li>
+<li><strong>Product:</strong> from the delivery's carrier (DHL Paket V01PAK / Paket International V53WPAK).</li>
+<li><strong>Customs (non-EU):</strong> each box's CN23 contains only the products in that box.</li>
+<li><strong>Safety:</strong> all boxes are first validated at DHL (<code>validate=true</code>, no labels). Any error per box (also inside a <em>207 Multi-Status</em> answer) stops Validate before a label exists. Then all labels are created in one request.</li>
+<li><strong>Result:</strong> all PDFs attached to the delivery; chatter note <em>"IQ DHL: n parcels - PACK… (kg): tracking | …"</em>; Tracking Reference = first parcel (Shopify sync and customer email get that one).</li>
+</ul>
+
+<h2>4. Automation rule (Production)</h2>
+<table><tbody>
+<tr><th>Name</th><td>IQ – DHL: one label per box</td></tr>
+<tr><th>Model</th><td>Transfer</td></tr>
+<tr><th>Trigger</th><td>On create and edit · When updating: Status (Carrier, Type of Operation, Tracking Reference also listed – harmless because of the Before Update Domain)</td></tr>
+<tr><th>Before Update Domain</th><td><code>[("state", "!=", "done")]</code></td></tr>
+<tr><th>Apply on</th><td><code>[("state", "=", "done"), ("carrier_id.delivery_type", "=", "dhl_parcel_de"), ("picking_type_code", "=", "outgoing"), ("carrier_tracking_ref", "=", False)]</code></td></tr>
+<tr><th>Action</th><td>Execute Code "Create DHL labels per box" – <a href="code/automation_one_label_per_box.py">code/automation_one_label_per_box.py</a></td></tr>
+</tbody></table>
+<p>Uses BrowseInfo internals <code>dhl.request._prepare_shipment_payload()</code> and <code>_send_request()</code> → re-test in staging after every BrowseInfo update.</p>
+
+<h2>5. Tests in Staging (DHL sandbox, 09.12.2026)</h2>
+<table><thead><tr><th>#</th><th>Test</th><th>Delivery</th><th>Result</th></tr></thead><tbody>
+<tr><td>A</td><td>Austria, 1 box</td><td>WH1/OUT/08180</td><td class="ok">BrowseInfo label CD530199703DE ✓</td></tr>
+<tr><td>1</td><td>Austria, 2 packs</td><td>WH1/OUT/08181</td><td class="ok">2 Paket International labels, 3.30 + 1.00 kg ✓</td></tr>
+<tr><td>2</td><td>Germany, 2 packs</td><td>WH1/OUT/08182</td><td class="ok">2 DHL Paket labels, 0.51 + 1.55 kg ✓</td></tr>
+<tr><td>3</td><td>Germany, 1 product, no pack</td><td>WH1/OUT/08183</td><td class="ok">BrowseInfo label as before ✓</td></tr>
+<tr><td>5</td><td>Unpacked rest 32.25 kg</td><td>WH1/OUT/08184</td><td class="ok">Stopped with 31.5 kg message ✓</td></tr>
+<tr><td>4</td><td>1 pack + unpacked products</td><td>WH1/OUT/08184</td><td class="ok">2 labels, 8.75 + 8.25 kg ✓</td></tr>
+<tr><td>6</td><td>Norway (non-EU), 1 pack + unpacked</td><td>WH1/OUT/08185</td><td class="ok">2 Paket International labels with customs ✓</td></tr>
+</tbody></table>
+<p>Errors found during tests and fixed: <code>delivery.carrier</code> has no <code>packaging_id</code> in Odoo 19 (removed); check step ignored errors inside a 207 Multi-Status answer (now checked per box); DHL Parcel DE still on production URL/login in staging (401 "no apiproduct match found").</p>
+
+<h2>6. Staging setup for DHL tests (sandbox)</h2>
+<ul>
+<li>Staging is neutralized: real carriers are archived → unarchive DHL Parcel DE and DHL Parcel DE – International.</li>
+<li>Both methods: <em>Test Environment</em>, API URL <code>https://x-api-sandbox-europe.dhl.com</code>, sandbox user <code>user-valid</code>, EKP <code>3333333333</code>, participation <code>01</code>, Client ID/Secret from the DHL developer app <strong>"IQ Dogsport – DHL Returns TEST"</strong> (environment <em>Customer (Integration) Testing</em>; Parcel DE Shipping + Returns enabled). Then <em>Generate Token</em>.</li>
+<li>The live app (Production key) is a different app – never change it. Sandbox labels are printed with "MUSTER".</li>
+<li>A new staging build starts from a fresh copy of Production → the sandbox setup must be redone.</li>
+</ul>
+
+<h2>7. Warehouse workflow</h2>
+<ul>
+<li><strong>One box:</strong> just Validate.</li>
+<li><strong>Several boxes:</strong> select the products of one box → <em>Put in Pack</em> (Package Type and Package <strong>empty</strong>) → next box → Validate. Labels printed = number of boxes.</li>
+<li>Products not put in a pack form the last box. If everything is physically in one box, do <em>not</em> use Put in Pack for part of it (would print an extra label).</li>
+<li>Never type an existing number into <em>Package</em> (e.g. "1" was an old customer pack with 21.05 kg).</li>
+<li>If a box is &gt; 31.5 kg, split it (Details → reduce quantity, add a line with the rest, Put in Pack).</li>
+<li>Unneeded label: delete it the same day in the DHL Business Customer Portal (labels made by Odoo appear there as type WS).</li>
+</ul>
+
+<h2>8. Rollback &amp; open items</h2>
+<ul>
+<li><strong>Rollback:</strong> archive the rule → Validate works as before (one BrowseInfo label per delivery).</li>
+<li>Fallback if the rule ever breaks after an update: add-on module <code>iq_dhl_multi_package</code> (same logic as a module override of <code>dhl_parcel_de_send_shipping</code>).</li>
+<li><strong>Premium:</strong> the connector sends no delivery option for Paket International → DHL adds <em>Premium</em> automatically. Portal offers Doorstep (Premium) or <em>Closest Droppoint</em> (cheaper, pick-up point) – no "Economy" for Denmark. Decision with Florian; change would need BrowseInfo or own code.</li>
+<li>Pack Shipping Weight can contain old/default values – check package weights if a label weight looks wrong.</li>
+<li>BrowseInfo questions (optional): contact label wizard locked to the first DHL method; special characters (ń, ł) rejected; delivery option Premium/Closest Droppoint.</li>
+<li>Manual orders: S00552 had DHL International on a German delivery (chosen by hand) → add DHL Parcel DE – International to the "Shipping add" (Germany) rule's list so it is switched back.</li>
+</ul>
+</main></body></html>
