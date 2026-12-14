@@ -35,7 +35,11 @@
 <main>
   <h2>Daily log</h2>
   <div class="grid">
-    <a href="odoo/paypal-reconciliation/">PayPal Reconciliation Automation</a>
+  <a class="card" href="odoo/paypal-reconciliation/">
+  <b>PayPal: automatic bank reconciliation</b>
+  <span>Router cron + incoming/refund workers → PayPal bank lines matched with payments, invoices and credit notes; backup match when Emipro queue data is missing</span>
+  <em>14.12.2026 · Live</em>
+</a>
     <a class="card" href="odoo/dhl-multi-package-2026-12-09/">
       <b>DHL: one label per box (multi-package)</b>
       <span>Put in Pack per box → Validate → one DHL label per box with its own weight, like GLS. Automation rule during Validate (Odoo skips BrowseInfo when the tracking is set), 31.5 kg check, customs per box, DHL dry-run first. Staging sandbox setup and 6 tests.</span>
