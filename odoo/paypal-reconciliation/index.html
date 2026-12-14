@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayPal Reconciliation Automation – IQ Dogsport Odoo</title>
+<style>
+  :root { --ink:#1f2328; --quiet:#59636e; --line:#d0d7de; --bg:#ffffff; --soft:#f6f8fa; --accent:#0969da; --ok:#1a7f37; --warn:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  .meta { color: var(--quiet); margin-bottom: 24px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .box { border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--soft); padding: 12px 16px; border-radius: 6px; margin: 12px 0; }
+  .ok { border-left-color: var(--ok); }
+  .warn { border-left-color: var(--warn); }
+  nav { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; margin-bottom: 8px; }
+  nav a { color: var(--accent); text-decoration: none; margin-right: 14px; display: inline-block; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin: 12px 0; }
+  .flow span { border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:#fff; }
+  .flow b { color: var(--quiet); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="../../">← Back to overview</a></p>
+  <h1>PayPal Reconciliation Automation</h1>
+  <div class="meta">Odoo 19 · IQ Dogsport GmbH · Last update: 14 Dec 2026 · Owner: Hamza Mohsin</div>
+
+  <nav>
+    <a href="#overview">Overview</a>
+    <a href="#problems">Problems found</a>
+    <a href="#changes">Changes made</a>
+    <a href="#how">How it works</a>
+    <a href="#settings">Settings</a>
+    <a href="#check">How to check</a>
+    <a href="#trouble">Troubleshooting</a>
+    <a href="#test">How to test</a>
+    <a href="#open">Open items</a>
+    <a href="#code">Code files</a>
+  </nav>
+
+  <div class="box ok">
+    <b>Status 14 Dec 2026:</b> all four points from the read check of 11 Dec are fixed and live. Refunds are reconciled again, the cron handles up to 20 lines per run, lines without Emipro queue data are matched by a strict backup rule, and the PayPal payment provider books into the Paypal journal.
+  </div>
+
+  <h2 id="overview">1. Overview</h2>
+  <p>The automation matches PayPal bank lines in Odoo with their customer payments, invoices and credit notes. It runs every 10 minutes and only matches when the result is exact. Everything unclear stays open for the office.</p>
+  <div class="flow">
+    <span>PayPal bank line</span><b>→</b>
+    <span><b>AUTO</b> router (cron, every 10 min)</span><b>→</b>
+    <span>positive line → <b>Incoming worker</b></span>
+    <span>negative "Refund" line → <b>Refund worker</b></span>
+    <span>other lines → skipped</span>
+  </div>
+  <table>
+    <tr><th>Action</th><th>ID</th><th>Type</th><th>Job</th></tr>
+    <tr><td>AUTO - PayPal Incoming Reconciliation</td><td>1696 (cron 120)</td><td>Scheduled action, every 10 min</td><td>Router: scans open PayPal lines and hands each safe line to a worker</td></tr>
+    <tr><td>WORKER - PayPal Incoming Reconciliation</td><td>1695</td><td>Server action</td><td>Matches one incoming customer payment (normal or backup match)</td></tr>
+    <tr><td>WORKER - PayPal Refund Reconciliation</td><td>1697</td><td>Server action</td><td>Matches one customer refund with its credit note and refund payment</td></tr>
+  </table>
+  <div class="box warn">The router finds the workers by their <b>exact name</b>. Renaming a worker breaks the automation. All three are "Execute Code" actions on the model <i>Bank Statement Line</i>.</div>
+
+  <h2 id="problems">2. Problems found (read check, 11 Dec 2026)</h2>
+  <p>Since about 15 Nov no refund was reconciled automatically. The cron was stuck 3–7 Dec on one line (34,150 attempts) and wrote 124,654 log entries in 4 weeks.</p>
+  <table>
+    <tr><th>#</th><th>Problem</th><th>Cause</th></tr>
+    <tr><td>1</td><td>Refunds loop endlessly</td><td>Action 1697 contained a copy of the old router code instead of worker code. The router called 1697, which called itself again and again until Odoo stopped the run and undid it.</td></tr>
+    <tr><td>2</td><td>Only one line per run</td><td>The router stopped after the first safe line. A failing line blocked all others.</td></tr>
+    <tr><td>3</td><td>32 "No Emipro queue" lines</td><td>Most were never reached because the cron was stuck. Real cases: Emipro leaves <i>Order Data</i> empty on the queue line that creates the sale order; only later queue lines of the same order keep it.</td></tr>
+    <tr><td>4</td><td>Extra PSP1 payments for PayPal</td><td>Not Emipro. Odoo's PayPal payment provider (invoice payment link) had Payment Journal = Shopify payout, so these payments landed in PSP1 / account 136004.</td></tr>
+  </table>
+
+  <h2 id="changes">3. Changes made (11–14 Dec 2026)</h2>
+  <p>All changes were tested on staging first, then put live. Patricia approved points 3 and 4 on 13 Dec.</p>
+  <table>
+    <tr><th>Date</th><th>Where in Odoo</th><th>Change</th></tr>
+    <tr><td>14 Dec</td><td>Accounting › Configuration › Journals › Paypal › Incoming Payments</td><td>PayPal payment method: outstanding account changed from <b>136004 Shopify payout - Clearing Account</b> to <b>136001 Paypal - Clearing Account</b></td></tr>
+    <tr><td>14 Dec</td><td>Accounting › Configuration › Payment Providers › PayPal › Configuration</td><td>Payment Journal changed from <b>Shopify payout</b> to <b>Paypal</b> (BNK2). Only future payments are affected; the 10 old PSP1 payments stay as they are.</td></tr>
+    <tr><td>14 Dec</td><td>Server action 1695 (incoming worker)</td><td>New code with backup match for lines without Emipro queue data + internal note on every backup-matched payment</td></tr>
+    <tr><td>14 Dec</td><td>Scheduled action 1696 (router)</td><td>Incoming lines without queue data go to the incoming worker for a backup match; summary shows "Backup matched"</td></tr>
+    <tr><td>11 Dec</td><td>Scheduled action 1696 (router)</td><td>Up to 20 lines per run, savepoint per line, loop guard, one summary log per run, detailed skip logging switchable</td></tr>
+    <tr><td>11 Dec</td><td>Server action 1697 (refund worker)</td><td>Router code replaced with a real refund worker; the same reference ID on the order's original payment is allowed</td></tr>
+  </table>
+
+  <h2 id="how">4. How it works now</h2>
+  <p>Every 10 minutes the router reads all open PayPal bank lines since 2026-08-05 and sorts each one:</p>
+  <ul>
+    <li><b>Positive line</b> (not fee, transfer, refund, chargeback) → incoming worker</li>
+    <li><b>Negative line with "Refund"</b> → refund worker</li>
+    <li><b>Everything else</b> (fees, transfers, supplier purchases, subscriptions) → skipped, counted as <i>Unsupported</i></li>
+  </ul>
+  <p>Each worker runs in its own savepoint. If it fails, only that line is undone, logged as <code>WORKER FAILED</code>, and the router continues.</p>
+
+  <h3>Normal match (incoming)</h3>
+  <p>PayPal ID from the bank label → found in the Emipro queue data → one Shopify order → one posted invoice "In Payment" → one open PayPal payment, same amount, within 7 days → reconciled. The PayPal ID is stored on the payment (field <code>x_studio_shopify_payment_id</code>).</p>
+
+  <h3>Backup match (incoming, no queue data)</h3>
+  <p>Matched only if there is <b>exactly one</b> open inbound PayPal payment with:</p>
+  <ol>
+    <li>the same amount as the bank line</li>
+    <li>a date within 2 days</li>
+    <li>the same customer email as on the bank line</li>
+    <li>exactly one invoice "In Payment" with the same amount</li>
+    <li>one sale order with Shopify gateway <i>paypal</i></li>
+  </ol>
+  <p>The payment then gets an internal note starting with <b>"PayPal backup match:"</b>. 0 or 2+ candidates → nothing changes.</p>
+
+  <h3>Refund match</h3>
+  <p>The refund line's PayPal ID (= the original payment's ID) is found in the queue → order → exactly one posted credit note "In Payment", same amount → exactly one open outbound PayPal refund payment → reconciled. Refunds need queue data; there is no backup match for refunds.</p>
+
+  <h3>Safety</h3>
+  <p>Every worker checks everything first and stops with "Nothing has been changed" if anything is not unique. A loop guard in the router stops the run if router code is ever found inside a worker.</p>
+
+  <h2 id="settings">5. Settings in the code</h2>
+  <p>The switches are at the top of each file, in section <i>0. CONFIGURATION</i>. Production values as of 14 Dec 2026:</p>
+  <table>
+    <tr><th>Setting</th><th>Where</th><th>Production value</th><th>What it does</th></tr>
+    <tr><td><code>START_DATE</code></td><td>Router</td><td>"2026-08-05"</td><td>Only bank lines from this date are checked</td></tr>
+    <tr><td><code>TEST_REFERENCE_ID</code></td><td>Router</td><td>""</td><td>Set a PayPal ID to process only that line (testing). Empty = normal mode</td></tr>
+    <tr><td><code>SCAN_LIMIT</code></td><td>Router</td><td>500</td><td>Open lines read per run</td></tr>
+    <tr><td><code>MAX_PROCESS_PER_RUN</code></td><td>Router</td><td>20</td><td>Lines handed to a worker per run</td></tr>
+    <tr><td><code>LOG_SKIP_DETAILS</code></td><td>Router</td><td>False</td><td>True = one log line per skipped line (only for investigations)</td></tr>
+    <tr><td><code>BACKUP_MATCH_ENABLED</code></td><td>Router + incoming worker</td><td>True</td><td>Turns the backup match on or off</td></tr>
+    <tr><td><code>FORCE_BACKUP_TEST</code></td><td>Router</td><td>False</td><td>Staging only: treats the test line as if it had no queue data. Must stay False in production</td></tr>
+    <tr><td><code>DATE_TOLERANCE_DAYS</code></td><td>Incoming worker</td><td>7</td><td>Normal match: max days between bank line and payment</td></tr>
+    <tr><td><code>BACKUP_DATE_TOLERANCE_DAYS</code></td><td>Incoming worker</td><td>2</td><td>Backup match: max days between bank line and payment</td></tr>
+  </table>
+  <div class="box warn">A setting must appear only <b>once</b> in the code. If it appears twice, Python uses the last one.</div>
+
+  <h2 id="check">6. How to check it</h2>
+  <p>All checks are in <b>Settings › Technical › Logging</b> (developer mode on). Search the Message field for:</p>
+  <table>
+    <tr><th>Search text</th><th>Shows</th></tr>
+    <tr><td><code>ROUTER SUMMARY</code></td><td>One line per run: Scanned, Processed, Backup matched, Failed, No queue, Unsupported, and which lines were processed or failed</td></tr>
+    <tr><td><code>WORKER FAILED</code></td><td>Lines that were stopped, with the reason in <code>Error=…</code> (nothing was booked)</td></tr>
+    <tr><td><code>PAYPAL AUTO SUCCESS</code></td><td>Every matched line. Add <code>Match=Backup</code> to see only backup matches</td></tr>
+    <tr><td><code>ROUTER START</code></td><td>The start of each run</td></tr>
+  </table>
+  <p><b>Line</b> column: 1696 = router, 1695 = incoming worker, 1697 = refund worker.</p>
+  <p><b>Weekly check:</b> search the chatter or Discuss for "PayPal backup match" to list all payments matched by the backup rule.</p>
+  <p><b>Monthly number of real "no queue" cases:</b> count the Logging entries with <code>Match=Backup</code> per month.</p>
+  <p><b>A healthy run:</b> Failed = 0 or a few known manual cases, Not checked (limit reached) = 0, and the PayPal card's "to reconcile" list holds only supplier purchases and subscriptions.</p>
+
+  <h2 id="trouble">7. Troubleshooting</h2>
+  <table>
+    <tr><th>What you see</th><th>Meaning</th><th>What to do</th></tr>
+    <tr><td>Hundreds of identical log lines per minute from 1697</td><td>Router code is inside a worker again (loop)</td><td>The loop guard now stops this. Check that 1695 and 1697 contain worker code, not router code</td></tr>
+    <tr><td>WORKER FAILED: "No Emipro queue record contains this Payment ID"</td><td>The incoming worker is an old version</td><td>Paste <code>WORKER_PayPal_Incoming_Reconciliation.py</code> into 1695</td></tr>
+    <tr><td>WORKER FAILED: "Expected exactly one posted customer invoice in payment … found 0"</td><td>No invoice "In Payment" (e.g. two invoices, wrong amount, no payment registered)</td><td>Manual case for the office (example: #IQD-100765)</td></tr>
+    <tr><td>WORKER FAILED: "Backup match: … found 0" or "found 2"</td><td>No unique payment with same amount, email and date</td><td>Manual matching</td></tr>
+    <tr><td>WORKER FAILED: "reference ID is already stored on another Odoo payment"</td><td>The ID is on a payment that is not the order's original payment</td><td>Check both payments by hand</td></tr>
+    <tr><td>Line counted as Unsupported</td><td>Fee, transfer, supplier purchase, subscription, supplier refund (positive "Refund")</td><td>Not for the automation; the office matches with vendor bills</td></tr>
+    <tr><td>Not checked (limit reached) &gt; 0</td><td>More open lines than MAX_PROCESS_PER_RUN</td><td>Handled in the next runs; nothing to do</td></tr>
+  </table>
+
+  <h2 id="test">8. How to test a change on staging</h2>
+  <ol>
+    <li>Paste the new code into the same actions on staging. The AUTO cron is archived there: filter <i>Archived</i> to find it and keep it inactive.</li>
+    <li>Undo the matching of one reconciled PayPal line (↺ next to "Reconciled").</li>
+    <li>Set <code>TEST_REFERENCE_ID</code> to that line's PayPal ID, save, press <b>Run Manually</b>.</li>
+    <li>Check the <code>ROUTER SUMMARY</code>, the invoice status (Paid) and the bank line (Reconciled).</li>
+    <li>To test the backup match, also set <code>FORCE_BACKUP_TEST = True</code>.</li>
+    <li>Afterwards: <code>TEST_REFERENCE_ID = ""</code> and <code>FORCE_BACKUP_TEST = False</code>.</li>
+  </ol>
+  <p>In production: paste the <b>workers first</b>, then the router, and test once with <code>TEST_REFERENCE_ID</code> before switching back to normal mode.</p>
+
+  <h2 id="open">9. Open items</h2>
+  <ul>
+    <li>Emipro ticket about empty Order Data (evidence ready: #IQD-100758, ODQ027665 empty vs ODQ027666 filled; #IQD-100745, #IQD-100813, #IQD-100835). Waiting for Patricia's go.</li>
+    <li>Optional proof on staging: the same queue line in state Draft (Order Data filled) vs Done (empty).</li>
+    <li>Monthly number of backup matches to Patricia at the end of December.</li>
+    <li>#IQD-100765 (dealer, 445.76 €): office to correct RE/2026/07013 (probably a credit note).</li>
+    <li>Separate task: automate Shopify payout "charge_#IQD-…" lines against PSP1 payments.</li>
+  </ul>
+
+  <h2 id="code">10. Code files</h2>
+  <p>The current production code is in the <code>code/</code> folder next to this page. Each file replaces the whole Code tab of its action.</p>
+  <table>
+    <tr><th>File</th><th>Paste into</th></tr>
+    <tr><td><a href="code/AUTO_PayPal_Router_multi_line.py">AUTO_PayPal_Router_multi_line.py</a></td><td>Scheduled action "AUTO - PayPal Incoming Reconciliation" (1696)</td></tr>
+    <tr><td><a href="code/WORKER_PayPal_Incoming_Reconciliation.py">WORKER_PayPal_Incoming_Reconciliation.py</a></td><td>Server action "WORKER - PayPal Incoming Reconciliation" (1695)</td></tr>
+    <tr><td><a href="code/WORKER_PayPal_Refund_Reconciliation_1697.py">WORKER_PayPal_Refund_Reconciliation_1697.py</a></td><td>Server action "WORKER - PayPal Refund Reconciliation" (1697)</td></tr>
+  </table>
+  <div class="box warn">Before pasting: check the settings at the top match production (<code>TEST_REFERENCE_ID = ""</code>, <code>FORCE_BACKUP_TEST = False</code>, <code>LOG_SKIP_DETAILS = False</code>).</div>
+</main>
+</body>
+</html>
