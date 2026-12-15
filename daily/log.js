@@ -476,3 +476,10 @@ window.IQ_LOG = (window.IQ_LOG || []).concat([
     summary: "Scheduled action 'IQ – Generate invoice PDFs (no send)' (hourly, 50 per run, from 01.10.2026) attaches the PDF to posted customer invoices/credit notes without one - no e-mail, is_move_sent untouched. 222 missing at go-live. Automation 'IQ – Mark auto PDF outdated when invoice is reset to draft': old PDF kept as _OUTDATED (audit trail blocks deleting), new PDF after posting. Export must ignore _OUTDATED.",
     link: "odoo/invoice-pdf-auto-attach-2026-12-15/" }
 ]);
+
+window.IQ_LOG = (window.IQ_LOG || []).concat([
+  { date: "2026-12-15", area: "Odoo", status: "Staging",
+    title: "Invoice PDF: Lieferdatum / delivery date",
+    summary: "New extension view 'IQ – Invoice: Lieferdatum' on commercial_invoice_ept.report_invoice_document_custom adds 'Lieferdatum/Delivery date' under Datum/Date (delivery_date, fallback invoice date). Tested on RE/2026/07175 in staging. Open: test invoice before shipping, production, decision what auto PDFs before shipping should show.",
+    link: "odoo/invoice-delivery-date-2026-12-15/" }
+]);

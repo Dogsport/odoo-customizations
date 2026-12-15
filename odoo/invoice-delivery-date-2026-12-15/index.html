@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invoice PDF: Lieferdatum / delivery date</title><title>Automatic invoice PDFs (no send)</title><style>
+:root{--ink:#151515;--muted:#5b5b58;--line:#e2e0dc;--bg:#f6f5f3;--accent:#a6230f}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+header{background:var(--ink);color:#fff;padding:28px 20px} header a{color:#f4aaaa;text-decoration:none;font-size:13px}
+main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+h1{font:900 30px/1.2 Arial,sans-serif;margin:8px 0 0} h2{font:800 20px Arial,sans-serif;margin-top:32px;border-top:3px solid var(--accent);padding-top:8px;display:inline-block} h3{margin-top:22px}
+table{border-collapse:collapse;width:100%;background:#fff;display:block;overflow-x:auto} th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+code{background:#ecebe8;padding:1px 4px;border-radius:3px;font-size:13px;overflow-wrap:anywhere} pre{background:#151515;color:#eee;padding:14px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-all} pre code{background:none;color:inherit;font-size:12px}
+a{color:var(--accent)}
+.note{background:#fff;border-left:4px solid var(--accent);padding:8px 12px}
+.ok{color:#1d5e2a;font-weight:700} .warn{color:#8a5a00;font-weight:700}
+@media print{table{display:table;font-size:11px} header,pre{-webkit-print-color-adjust:exact;print-color-adjust:exact} header a{display:none} tr,pre{break-inside:avoid} h2{break-after:avoid}}
+</style></head><body><header><div style="max-width:960px;margin:0 auto"><a href="../../">← All documentation</a><h1>Automatic invoice PDFs on posted invoices &amp; credit notes – no send (15.12.2026)</h1></div></header></head><body><header><div style="max-width:960px;margin:0 auto"><a href="../../">← All documentation</a><h1>Invoice PDF: Lieferdatum / delivery date (15.12.2026)</h1></div></header>
+<main>
+<p><strong>Status 15.12.2026: Staging ✅ (PDF test RE/2026/07175)</strong> · test "invoice before shipping" open · Production ⏳. One extension view, no module, no new fields. Owner: Hamza.</p>
+<p class="note">Related: <a href="../invoice-pdf-auto-attach-2026-12-15/">Automatic invoice PDFs (no send)</a> · <a href="../invoice-tax-free-notes-2026-11-02/">Tax-free notes (same method: extension view)</a>.</p>
+
+<h2>1. Problem</h2>
+<ul>
+<li>German invoices must show the <b>delivery date</b> (Liefer-/Leistungsdatum, § 14 Abs. 4 Nr. 6 UStG).</li>
+<li>Our invoice PDF header showed Rechnung Nr., Datum, Bestell-Nr., Kunden-Nr. – <b>no Lieferdatum</b>.</li>
+<li>Odoo already has the field <code>delivery_date</code> ("Delivery Date") on every invoice – it was just not printed.</li>
+</ul>
+
+<h2>2. Which view prints the header</h2>
+<table><thead><tr><th>Level</th><th>View</th></tr></thead><tbody>
+<tr><td>Report "Invoice PDF"</td><td>template <code>account.report_invoice_with_payments</code></td></tr>
+<tr><td>German layout</td><td><code>l10n_din5008.report_invoice_document</code></td></tr>
+<tr><td>Emipro layout (replaces the information block)</td><td><code>commercial_invoice_ept.report_invoice_document_custom</code></td></tr>
+<tr><td><b>Ours (new)</b></td><td><b>IQ – Invoice: Lieferdatum</b> – extension of the Emipro view, priority 99</td></tr>
+</tbody></table>
+<p>Found with: Settings → Technical → Views → custom filter <code>[("arch_db", "ilike", "Kunden-Nr")]</code>. (Not <code>arch_prev</code> – that is an old backup copy.) The views <code>…_commercial…</code> are for the "Commercial Invoice" button (customs), not the normal invoice.</p>
+<p class="note">Why not edit the Emipro view directly: a module update would overwrite it. Our own extension view survives updates and is easy to find and switch off.</p>
+
+<h2>3. The view</h2>
+<p>Settings → Technical → User Interface → Views → New · QWeb · Inherited View <code>report_invoice_document_custom</code> · Extension · Priority 99:</p>
+<pre><code>&lt;data&gt;
+  &lt;xpath expr="//td[text()='Datum/Date']/parent::tr" position="after"&gt;
+    &lt;tr t-if="o.delivery_date or o.invoice_date"&gt;
+      &lt;td&gt;Lieferdatum/Delivery date&lt;/td&gt;
+      &lt;td&gt;&lt;t t-out="o.delivery_date or o.invoice_date" t-options="{'widget': 'date'}"/&gt;&lt;/td&gt;
+    &lt;/tr&gt;
+  &lt;/xpath&gt;
+&lt;/data&gt;</code></pre>
+<p>Result (RE/2026/07175):</p>
+<pre><code>Rechnung/Invoice Nr.        RE/2026/07175
+Datum/Date                  14.12.2026
+Lieferdatum/Delivery date   14.12.2026
+Bestell-Nr./Order Nr        #IQD-100927</code></pre>
+<p>The orange "can only parse strings" message on a new view before the first save is normal.</p>
+
+<h2>4. Which date is printed</h2>
+<ul>
+<li><code>delivery_date</code> = date the delivery was actually done (effective date), e.g. RE/2026/03447: invoice 09.08., shipped 10.08. → Delivery Date 10.08.</li>
+<li>If empty → invoice date (fallback in the view).</li>
+<li>The PDF is a snapshot: a PDF created before shipping keeps the earlier date.</li>
+</ul>
+<table><thead><tr><th>Situation</th><th>PDF shows</th></tr></thead><tbody>
+<tr><td>Invoice e-mailed by "IQ – Send invoice on first delivery"</td><td class="ok">real shipping date</td></tr>
+<tr><td>Auto PDF, order already shipped</td><td class="ok">real shipping date</td></tr>
+<tr><td>Auto PDF / manual send before shipping</td><td class="warn">invoice date (may differ from later shipping date)</td></tr>
+</tbody></table>
+<p><b>Open decision (Patricia / tax advisor):</b> A keep as is · B auto PDF waits until shipped (or X days for orders without delivery) · C other wording when not shipped.</p>
+
+<h2>5. Tests</h2>
+<table><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>
+<tr><td>Staging: RE/2026/07175 Print → Invoice PDF</td><td class="ok">Lieferdatum row under Datum/Date ✓</td></tr>
+<tr><td>Staging: manual test order, invoice 14.12. before shipping → validate delivery → Delivery Date / PDF</td><td class="warn">open</td></tr>
+<tr><td>Credit note (RRE/…)</td><td class="warn">open</td></tr>
+<tr><td>Production</td><td class="warn">open</td></tr>
+</tbody></table>
+<p class="note">Test only with manual orders in staging: staging is connected to the live Shopify store – validating deliveries of real Shopify orders there could mark them as shipped in Shopify.</p>
+
+<h2>6. Notes</h2>
+<ul>
+<li>The 222 auto PDFs created on 15.12. before this view do not show the Lieferdatum and cannot be replaced (audit trail / GoBD). All PDFs after go-live will have it.</li>
+<li>Commercial Invoice (customs, <code>…_commercial_custom</code>) not changed.</li>
+</ul>
+
+<h2>7. Code</h2>
+<ul><li><a href="code/view_iq_invoice_lieferdatum.xml">code/view_iq_invoice_lieferdatum.xml</a></li></ul>
+
+<h2>8. Rollback</h2>
+<ul><li>Archive the view "IQ – Invoice: Lieferdatum" (Active off). The PDF is back to the old header.</li></ul>
+</main></body></html>

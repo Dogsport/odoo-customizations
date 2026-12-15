@@ -1,0 +1,18 @@
+<!--
+  View Name:            IQ – Invoice: Lieferdatum
+  View Type:            QWeb
+  Inherited View:       report_invoice_document_custom
+                        (commercial_invoice_ept.report_invoice_document_custom,
+                         itself inheriting l10n_din5008.report_invoice_document)
+  View inheritance mode: Extension
+  Priority:             99
+  Created in:           Settings > Technical > User Interface > Views > New
+-->
+<data>
+  <xpath expr="//td[text()='Datum/Date']/parent::tr" position="after">
+    <tr t-if="o.delivery_date or o.invoice_date">
+      <td>Lieferdatum/Delivery date</td>
+      <td><t t-out="o.delivery_date or o.invoice_date" t-options="{'widget': 'date'}"/></td>
+    </tr>
+  </xpath>
+</data>
