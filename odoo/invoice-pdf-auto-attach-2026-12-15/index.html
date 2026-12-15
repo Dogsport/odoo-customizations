@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Automatic invoice PDFs (no send)</title><style>
+:root{--ink:#151515;--muted:#5b5b58;--line:#e2e0dc;--bg:#f6f5f3;--accent:#a6230f}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+header{background:var(--ink);color:#fff;padding:28px 20px} header a{color:#f4aaaa;text-decoration:none;font-size:13px}
+main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+h1{font:900 30px/1.2 Arial,sans-serif;margin:8px 0 0} h2{font:800 20px Arial,sans-serif;margin-top:32px;border-top:3px solid var(--accent);padding-top:8px;display:inline-block} h3{margin-top:22px}
+table{border-collapse:collapse;width:100%;background:#fff;display:block;overflow-x:auto} th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+code{background:#ecebe8;padding:1px 4px;border-radius:3px;font-size:13px;overflow-wrap:anywhere} pre{background:#151515;color:#eee;padding:14px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-all} pre code{background:none;color:inherit;font-size:12px}
+a{color:var(--accent)}
+.note{background:#fff;border-left:4px solid var(--accent);padding:8px 12px}
+.ok{color:#1d5e2a;font-weight:700} .warn{color:#8a5a00;font-weight:700}
+@media print{table{display:table;font-size:11px} header,pre{-webkit-print-color-adjust:exact;print-color-adjust:exact} header a{display:none} tr,pre{break-inside:avoid} h2{break-after:avoid}}
+</style></head><body><header><div style="max-width:960px;margin:0 auto"><a href="../../">← All documentation</a><h1>Automatic invoice PDFs on posted invoices &amp; credit notes – no send (15.12.2026)</h1></div></header>
+<main>
+<p><strong>Status 15.12.2026: LIVE in Production since ~10:20</strong> – scheduled action <em>IQ – Generate invoice PDFs (no send)</em> + automation rule <em>IQ – Mark auto PDF outdated when invoice is reset to draft</em>. Tested in Staging first. No module, no new fields. Owner: Hamza. Task from Patricia.</p>
+<p class="note">Related: <a href="../october-invoice-pdfs-2026-11-03/">October invoice PDFs (one-time fix, 03.11.)</a> · <a href="../invoice-resend-on-return-fix-2026-11-03/">Invoice sent on first delivery</a> · <a href="../invoice-reset-lock/">Reset to Draft lock</a>.</p>
+
+<h2>1. Problem</h2>
+<ul>
+<li>Odoo only stores the invoice PDF when someone uses <b>Send</b> (or Send &amp; Print). Invoices that are never e-mailed (0 € replacements/Kulanz, credit notes, some Shopify imports) had <b>no PDF</b>.</li>
+<li>The monthly package for the tax advisor was missing document images (October: 162). The 03.11. fix was one-time only.</li>
+<li>At go-live 15.12.: <b>222</b> posted invoices/credit notes since 01.10.2026 without PDF.</li>
+</ul>
+
+<h2>2. Patricia's conditions</h2>
+<table><thead><tr><th>Condition</th><th>Result</th></tr></thead><tbody>
+<tr><td>Every posted customer invoice and credit note has its PDF</td><td class="ok">✓ within 1 hour after posting</td></tr>
+<tr><td>No e-mail to the customer</td><td class="ok">✓</td></tr>
+<tr><td><code>is_move_sent</code> untouched</td><td class="ok">✓</td></tr>
+<tr><td>PDF stored as the invoice attachment the export picks up</td><td class="warn">Normal attachment (like the e-mailed PDFs) – final check by the terminal count</td></tr>
+<tr><td>Test on a few invoices first, tell Patricia when live</td><td class="ok">✓ staging 3 → 50, then production</td></tr>
+</tbody></table>
+
+<h2>3. How it works</h2>
+<table><thead><tr><th>Part</th><th>Setup</th><th>What it does</th></tr></thead><tbody>
+<tr><td><b>Scheduled action</b><br>IQ – Generate invoice PDFs (no send)</td><td>Model Journal Entry · every 1 hour · Execute Code · <code>START_DATE = "2026-10-01"</code>, <code>BATCH = 50</code></td><td>Posted <code>out_invoice</code>/<code>out_refund</code> without a valid PDF → renders report <code>account.account_invoices</code> → attachment <code>RE_2026_xxxxx.pdf</code> with description <b>"IQ auto PDF"</b>; sets it as main attachment if empty. Logs "Invoices without PDF before this run: X" and the list.</td></tr>
+<tr><td><b>Automation rule</b><br>IQ – Mark auto PDF outdated when invoice is reset to draft</td><td>Model Journal Entry · On create and edit · When updating: Status · Before: <code>[("state","=","posted")]</code> · Apply on: <code>[("state","=","draft"),("move_type","in",["out_invoice","out_refund"])]</code></td><td>On <b>Reset to Draft</b>: our auto PDF is kept, renamed <code>…_OUTDATED.pdf</code>, description "IQ auto PDF (outdated)", note in chatter. After posting again the job creates a new PDF.</td></tr>
+</tbody></table>
+<p><b>"Already has a PDF"</b> = any PDF attachment on the invoice (e-mailed by Office, stored by Send, or our auto PDF) – except outdated ones. So e-mailed invoices get no duplicate.</p>
+
+<h2>4. Important rules</h2>
+<ul>
+<li><b>GoBD / audit trail:</b> attachments of posted invoices cannot be deleted ("You cannot remove parts of a restricted audit trail"). Old versions stay as <code>_OUTDATED</code>.</li>
+<li><b>Export must ignore files with <code>_OUTDATED</code></b> in the name (told Patricia).</li>
+<li>The PDF is a <b>snapshot</b>. Changes: Reset to Draft → change → Confirm → new PDF within 1 hour.</li>
+<li>Not "at the exact second" of posting on purpose: posting happens inside the Shopify import; rendering a PDF there could slow down or break the import.</li>
+<li>E-mailed invoices keep their e-mailed PDF. If such an invoice is changed, the office must send it again (normal Odoo).</li>
+<li>Invoice e-mails ("Office") come from the existing rule <em>IQ – Send invoice on first delivery</em>, not from this job.</li>
+<li>Reset to Draft rights unchanged (unsent → office, sent → Florian/Patricia).</li>
+</ul>
+
+<h2>5. How to check</h2>
+<ul>
+<li><b>Settings → Technical → Logging</b>, function "IQ – Generate invoice PDFs (no send)": remaining count should go down to ~0, "FAILED" lines must be checked.</li>
+<li>Invoice: paperclip shows <code>RE_2026_xxxxx.pdf</code>, preview on the right, no e-mail in chatter.</li>
+</ul>
+
+<h2>6. Tests (staging 15.12.)</h2>
+<table><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>
+<tr><td>3 invoices without PDF (RE/2026/04645, 05561, 05616 – 0 € invoices)</td><td class="ok">PDF attached, no e-mail, still "Not Sent"</td></tr>
+<tr><td>Batch 50 incl. credit notes (RRE/2026/01097 …, RRE/2026/01114 Gutschrift)</td><td class="ok">✓</td></tr>
+<tr><td>RE/2026/07171: Reset to Draft → note line → Confirm → job</td><td class="ok">old PDF → <code>_OUTDATED</code>, new PDF shows the change</td></tr>
+<tr><td>Production first run 10:20</td><td class="ok">222 missing, 50 created, RE/2026/04645 checked</td></tr>
+</tbody></table>
+
+<h2>7. Lessons learned</h2>
+<ol>
+<li>First version checked only Odoo's official PDF field (<code>invoice_pdf_report_file</code>) and did not see e-mailed PDFs → would have created duplicates. Changed to "any PDF attachment".</li>
+<li><code>record.field = value</code> is not allowed in server actions (forbidden opcode STORE_ATTR) → use <code>record.write({...})</code>.</li>
+<li>Deleting the old PDF on reset was blocked by the audit trail → mark <code>_OUTDATED</code> instead.</li>
+</ol>
+
+<h2>8. Code</h2>
+<ul>
+<li><a href="code/scheduled_action_generate_invoice_pdfs.py">code/scheduled_action_generate_invoice_pdfs.py</a></li>
+<li><a href="code/automation_mark_pdf_outdated_on_reset.py">code/automation_mark_pdf_outdated_on_reset.py</a></li>
+</ul>
+
+<h2>9. Rollback</h2>
+<ul>
+<li>Scheduled action → <b>Active off</b>. Automation rule → archive. Already created PDFs stay (audit trail) and do no harm.</li>
+</ul>
+</main></body></html>

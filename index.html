@@ -35,7 +35,12 @@
 <main>
   <h2>Daily log</h2>
   <div class="grid">
-  <a class="card" href="odoo/paypal-reconciliation/">
+  <a class="card" href="odoo/invoice-pdf-auto-attach-2026-12-15/">
+      <b>Automatic invoice PDFs (no send)</b>
+      <span>Hourly scheduled action attaches the PDF to every posted customer invoice and credit note from 01.10.2026 without one (222 at go-live) – no e-mail, "Sent" untouched. Reset to Draft keeps the old PDF as _OUTDATED (audit trail/GoBD) and a new one is created after posting.</span>
+      <em>15.12.2026 · Live</em>
+    </a>
+    <a class="card" href="odoo/paypal-reconciliation/">
   <b>PayPal: automatic bank reconciliation</b>
   <span>Router cron + incoming/refund workers → PayPal bank lines matched with payments, invoices and credit notes; backup match when Emipro queue data is missing</span>
   <em>14.12.2026 · Live</em>
@@ -137,6 +142,11 @@
 
   <h2>Odoo · Invoicing</h2>
   <div class="grid">
+    <a class="card" href="odoo/invoice-pdf-auto-attach-2026-12-15/">
+      <b>Automatic invoice PDFs (no send)</b>
+      <span>Hourly scheduled action attaches the PDF to every posted customer invoice and credit note from 01.10.2026 without one (222 at go-live) – no e-mail, "Sent" untouched. Reset to Draft keeps the old PDF as _OUTDATED (audit trail/GoBD) and a new one is created after posting.</span>
+      <em>15.12.2026 · Live</em>
+    </a>
     <a class="card" href="odoo/payment-reminders/">
       <b>Automatic payment reminders</b>
       <span>Daily scheduled action: 3 reminder emails (friendly, 1. Mahnung, 2. Mahnung) for unpaid, sent customer invoices. Immediate: day 14/21/28, payment terms: due date/+7/+14. View-and-pay-online button. To-Do for Florian and Patricia after the 3rd reminder. Update 16.11.: no-follow-up flag, due date from the receivable line, open-credit check, tag "Keine Mahnung".</span>

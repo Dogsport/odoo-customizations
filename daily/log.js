@@ -469,3 +469,10 @@ window.IQ_LOG = (window.IQ_LOG || []).concat([
     summary: "Collection 'Black Friday – 15 % Rabatt', automatic 15% discount (27.11. 00:00 – 29.11. 23:59 CET, POS excluded), homepage banner, sale badges. Runbook with Monday 30.11. rollback checklist (discount expiry, homepage hero, tags, badges, checkout/Odoo test).",
     link: "shopify/black-friday-2026.html" }
 ]);
+
+window.IQ_LOG = (window.IQ_LOG || []).concat([
+  { date: "2026-12-15", area: "Odoo", status: "Live",
+    title: "Automatic invoice PDFs on posted invoices and credit notes (no send)",
+    summary: "Scheduled action 'IQ – Generate invoice PDFs (no send)' (hourly, 50 per run, from 01.10.2026) attaches the PDF to posted customer invoices/credit notes without one - no e-mail, is_move_sent untouched. 222 missing at go-live. Automation 'IQ – Mark auto PDF outdated when invoice is reset to draft': old PDF kept as _OUTDATED (audit trail blocks deleting), new PDF after posting. Export must ignore _OUTDATED.",
+    link: "odoo/invoice-pdf-auto-attach-2026-12-15/" }
+]);
